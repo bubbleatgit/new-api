@@ -28,11 +28,25 @@ func parseFlowQuotaTimeRange(c *gin.Context) (int64, int64, bool) {
 	return startTimestamp, endTimestamp, true
 }
 
+// parseQuotaDataFilter reads the optional model/channel filters shared by the
+// dashboard quota endpoints. The self endpoint only passes ModelName on
+// because channel routing is admin-only information.
+func parseQuotaDataFilter(c *gin.Context) model.QuotaDataFilter {
+	channelId := 0
+	if parsed, err := strconv.Atoi(c.Query("channel_id")); err == nil {
+		channelId = parsed
+	}
+	return model.QuotaDataFilter{
+		ModelName: c.Query("model_name"),
+		ChannelID: channelId,
+	}
+}
+
 func GetAllQuotaDates(c *gin.Context) {
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
 	username := c.Query("username")
-	dates, err := model.GetAllQuotaDates(startTimestamp, endTimestamp, username)
+	dates, err := model.GetAllQuotaDates(startTimestamp, endTimestamp, username, parseQuotaDataFilter(c))
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -69,7 +83,7 @@ func GetUserQuotaDates(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	dates, err := model.GetQuotaDataByUserId(userId, startTimestamp, endTimestamp)
+	dates, err := model.GetQuotaDataByUserId(userId, startTimestamp, endTimestamp, model.QuotaDataFilter{ModelName: c.Query("model_name")})
 	if err != nil {
 		common.ApiError(c, err)
 		return

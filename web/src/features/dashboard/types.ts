@@ -191,9 +191,14 @@ export interface DashboardFilters {
   end_timestamp?: Date
   time_granularity?: TimeGranularity
   username?: string
+  model_name?: string
+  channel_id?: number
 }
 
 export type ConsumptionDistributionChartType = 'bar' | 'area'
+
+/** Whether the consumption distribution stacks cost (quota) or token usage. */
+export type ConsumptionMetric = 'quota' | 'tokens'
 
 export type ModelAnalyticsChartTab = 'trend' | 'proportion' | 'top'
 
@@ -245,6 +250,7 @@ export interface ProcessedChartData {
   spec_model_line: VChartSpec
   spec_rank_bar: VChartSpec
   totalQuotaDisplay: string
+  totalTokensDisplay: string
   totalCountDisplay: string
 }
 

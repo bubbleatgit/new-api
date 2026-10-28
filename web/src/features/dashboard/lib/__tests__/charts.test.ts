@@ -154,3 +154,58 @@ describe.each(cases)('dashboard $granularity chart chronology', (scenario) => {
     }
   })
 })
+
+describe('dashboard consumption distribution metric', () => {
+  const rows: QuotaDataItem[] = [
+    {
+      created_at: new Date('2025-12-31T20:30:00').getTime() / 1000,
+      model_name: 'model-a',
+      quota: 500000,
+      count: 1,
+      token_used: 100,
+    },
+    {
+      created_at: new Date('2025-12-31T20:50:00').getTime() / 1000,
+      model_name: 'model-b',
+      quota: 5000000,
+      count: 10,
+      token_used: 50,
+    },
+  ]
+
+  test('stacks tokens instead of quota when the tokens metric is selected', () => {
+    const result = processChartData(
+      rows,
+      'hour',
+      undefined,
+      undefined,
+      'tokens'
+    )
+
+    const values: Array<{ Model: string; Usage: number; TimeSum: number }> =
+      result.spec_line.data[0].values
+    expect(
+      values.filter((row) => row.Usage > 0).map((row) => [row.Model, row.Usage])
+    ).toEqual([
+      ['model-a', 100],
+      ['model-b', 50],
+    ])
+    // model-b has the larger quota but fewer tokens; token mode ranks it second.
+    expect(
+      values.find((row) => row.Model === 'model-a' && row.Usage > 0)?.TimeSum
+    ).toBe(150)
+    expect(result.totalTokensDisplay).toBe('150')
+  })
+
+  test('keeps the quota distribution as the default metric', () => {
+    const result = processChartData(rows, 'hour')
+
+    const values: Array<{ Model: string; rawQuota: number }> =
+      result.spec_line.data[0].values
+    expect(
+      values.find((row) => row.Model === 'model-b' && row.rawQuota > 0)
+        ?.rawQuota
+    ).toBe(5000000)
+    expect(result.totalTokensDisplay).toBe('150')
+  })
+})

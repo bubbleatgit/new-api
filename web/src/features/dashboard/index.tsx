@@ -32,6 +32,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { ROLE } from '@/lib/roles'
+import { computeTimeRange } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -250,6 +251,16 @@ export function Dashboard() {
 
   const meta = SECTION_META[activeSection] ?? SECTION_META.overview
   const isAdmin = Boolean(userRole && userRole >= ROLE.ADMIN)
+  // Mirrors the window LogStatCards requests so the consumption chart's
+  // TPM/RPM denominators match the cards above it.
+  const modelTimeRangeMinutes = useMemo(() => {
+    const timeRange = computeTimeRange(
+      getDefaultDays(modelFilters.time_granularity),
+      modelFilters.start_timestamp,
+      modelFilters.end_timestamp
+    )
+    return (timeRange.end_timestamp - timeRange.start_timestamp) / 60
+  }, [modelFilters])
   const visibleSections = useMemo(
     () =>
       DASHBOARD_SECTION_IDS.filter(
@@ -280,6 +291,7 @@ export function Dashboard() {
           currentFilters={modelFilters}
           onFilterChange={handleFilterChange}
           onReset={handleResetFilters}
+          enableModelChannelFilters
         />
       </>
     ) : null
@@ -379,6 +391,7 @@ export function Dashboard() {
                     timeGranularity={
                       modelFilters.time_granularity || DEFAULT_TIME_GRANULARITY
                     }
+                    timeRangeMinutes={modelTimeRangeMinutes}
                   />
                 </Suspense>
               </FadeIn>

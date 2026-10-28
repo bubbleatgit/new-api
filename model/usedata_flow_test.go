@@ -132,6 +132,48 @@ func TestGetFlowQuotaDataUsesQuotaDataRoleSpecificDimensions(t *testing.T) {
 	require.Equal(t, 175, selfRows[0].Quota)
 }
 
+func TestGetAllQuotaDatesFiltersByModelAndChannel(t *testing.T) {
+	truncateTables(t)
+
+	seedFlowQuotaData(t, QuotaData{UserID: 1, Username: "alice", ModelName: "gpt-a", ChannelID: 1, CreatedAt: 1000, Count: 2, Quota: 100, TokenUsed: 40})
+	seedFlowQuotaData(t, QuotaData{UserID: 2, Username: "bob", ModelName: "gpt-a", ChannelID: 2, CreatedAt: 1000, Count: 1, Quota: 50, TokenUsed: 20})
+	seedFlowQuotaData(t, QuotaData{UserID: 1, Username: "alice", ModelName: "gpt-b", ChannelID: 1, CreatedAt: 1000, Count: 3, Quota: 70, TokenUsed: 30})
+
+	rows, err := GetAllQuotaDates(900, 2000, "", QuotaDataFilter{})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+
+	rows, err = GetAllQuotaDates(900, 2000, "", QuotaDataFilter{ModelName: "gpt-a"})
+	require.NoError(t, err)
+	// Same model on two channels still aggregates into one row per hour.
+	require.Len(t, rows, 1)
+	require.Equal(t, "gpt-a", rows[0].ModelName)
+	require.Equal(t, 3, rows[0].Count)
+	require.Equal(t, 60, rows[0].TokenUsed)
+
+	rows, err = GetAllQuotaDates(900, 2000, "", QuotaDataFilter{ChannelID: 2})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "gpt-a", rows[0].ModelName)
+	require.Equal(t, 1, rows[0].Count)
+
+	rows, err = GetAllQuotaDates(900, 2000, "", QuotaDataFilter{ModelName: "gpt-b", ChannelID: 2})
+	require.NoError(t, err)
+	require.Empty(t, rows)
+
+	rows, err = GetAllQuotaDates(900, 2000, "alice", QuotaDataFilter{ChannelID: 1})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+
+	selfRows, err := GetQuotaDataByUserId(2, 900, 2000, QuotaDataFilter{ModelName: "gpt-b"})
+	require.NoError(t, err)
+	require.Empty(t, selfRows)
+	selfRows, err = GetQuotaDataByUserId(2, 900, 2000, QuotaDataFilter{ModelName: "gpt-a"})
+	require.NoError(t, err)
+	require.Len(t, selfRows, 1)
+	require.Equal(t, 20, selfRows[0].TokenUsed)
+}
+
 func TestLogQuotaDataSplitsRowsByUseGroupTokenChannelAndNode(t *testing.T) {
 	truncateTables(t)
 	CacheQuotaDataLock.Lock()

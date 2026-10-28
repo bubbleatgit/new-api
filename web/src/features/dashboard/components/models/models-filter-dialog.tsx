@@ -16,10 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Filter, RotateCcw, Calendar, Search } from 'lucide-react'
-import { useState } from 'react'
+import { Filter, RotateCcw, Calendar, Search, Boxes, Network } from 'lucide-react'
+import { useState, useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
+import { ComboboxInput } from '@/components/ui/combobox-input'
 import { DateTimePicker } from '@/components/datetime-picker'
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
@@ -34,6 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { getChannels } from '@/features/channels/api'
 import {
   TIME_GRANULARITY_OPTIONS,
   TIME_RANGE_PRESETS,
@@ -46,6 +49,8 @@ import type {
   DashboardChartPreferences,
   DashboardFilters,
 } from '@/features/dashboard/types'
+import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
+import { requireServerSuccess } from '@/lib/server-error-message'
 import { getRollingDateRange, type TimeGranularity } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -59,6 +64,9 @@ interface ModelsFilterProps {
   onReset: () => void
   titleKey?: string
   descriptionKey?: string
+  // The model/channel filters only apply to the quota-data endpoints backing
+  // the model analytics section; the flow view keeps them hidden.
+  enableModelChannelFilters?: boolean
 }
 
 // Quick-range presets imply a sensible granularity (matching the app's
@@ -111,6 +119,41 @@ export function ModelsFilter(props: ModelsFilterProps) {
     detectQuickRangeDays(props.currentFilters)
   )
 
+  const showModelChannelFilters = props.enableModelChannelFilters ?? false
+  const { models: pricingModels } = usePricingData(
+    open && showModelChannelFilters
+  )
+  const channelsQuery = useQuery({
+    queryKey: ['dashboard-channel-options'],
+    queryFn: async () => {
+      const res = await getChannels({ p: 1, page_size: 1000, id_sort: true })
+      return requireServerSuccess(res).data?.items ?? []
+    },
+    enabled: open && showModelChannelFilters && !!isAdmin,
+    staleTime: 5 * 60 * 1000,
+  })
+
+  const modelOptions = useMemo(() => {
+    const names = [
+      ...new Set(pricingModels.map((model) => model.model_name)),
+    ].sort()
+    return [
+      { value: '', label: t('All models') },
+      ...names.map((name) => ({ value: name, label: name })),
+    ]
+  }, [pricingModels, t])
+
+  const channelOptions = useMemo(
+    () => [
+      { value: '', label: t('All channels') },
+      ...(channelsQuery.data ?? []).map((channel) => ({
+        value: String(channel.id),
+        label: channel.name ? `#${channel.id} ${channel.name}` : `#${channel.id}`,
+      })),
+    ],
+    [channelsQuery.data, t]
+  )
+
   const handleOpenChange = (nextOpen: boolean) => {
     // Sync the editing state from the applied filters every time the dialog
     // opens so a previously applied manual range is preserved.
@@ -147,7 +190,7 @@ export function ModelsFilter(props: ModelsFilterProps) {
 
   const handleChange = (
     field: keyof DashboardFilters,
-    value: Date | string | undefined
+    value: Date | string | number | undefined
   ) => {
     setFilters((prev) => ({ ...prev, [field]: value }))
     if (field === 'start_timestamp' || field === 'end_timestamp')
@@ -179,7 +222,7 @@ export function ModelsFilter(props: ModelsFilterProps) {
       title={t(props.titleKey ?? 'Model Analytics Filters')}
       description={t(
         props.descriptionKey ??
-          'Filter the model analytics view by time range and user.'
+          'Filter the model analytics view by time range, user, model, and channel.'
       )}
       contentClassName='max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none max-sm:p-4 sm:max-w-lg'
       contentHeight='min(48vh, 460px)'
@@ -282,6 +325,56 @@ export function ModelsFilter(props: ModelsFilterProps) {
               </SelectContent>
             </Select>
           </div>
+
+          {showModelChannelFilters && (
+            <>
+              <SectionDivider label={t('Data Filters')} />
+
+              <div className='grid gap-2'>
+                <Label htmlFor='model_name'>
+                  <span className='flex items-center gap-2'>
+                    <Boxes className='h-4 w-4' />
+                    {t('Model')}
+                  </span>
+                </Label>
+                <ComboboxInput
+                  id='model_name'
+                  options={modelOptions}
+                  value={filters.model_name ?? ''}
+                  onValueChange={(value) =>
+                    handleChange('model_name', value || undefined)
+                  }
+                  placeholder={t('Filter by model name')}
+                  allowCustomValue
+                />
+              </div>
+
+              {isAdmin && (
+                <div className='grid gap-2'>
+                  <Label htmlFor='channel_id'>
+                    <span className='flex items-center gap-2'>
+                      <Network className='h-4 w-4' />
+                      {t('Channel')}
+                    </span>
+                  </Label>
+                  <ComboboxInput
+                    id='channel_id'
+                    options={channelOptions}
+                    value={
+                      filters.channel_id ? String(filters.channel_id) : ''
+                    }
+                    onValueChange={(value) =>
+                      handleChange(
+                        'channel_id',
+                        value ? Number(value) : undefined
+                      )
+                    }
+                    placeholder={t('Select channel')}
+                  />
+                </div>
+              )}
+            </>
+          )}
 
           {/* Admin-only fields */}
           {isAdmin && (
