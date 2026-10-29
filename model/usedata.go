@@ -197,6 +197,56 @@ func GetQuotaDataGroupByUser(startTime int64, endTime int64) (quotaData []*Quota
 	return quotaDatas, err
 }
 
+// ModelChannelUsage aggregates one model's (or all models' when modelName is
+// empty) quota_data by channel for the model-channel analytics panel.
+type ModelChannelUsage struct {
+	ChannelId   int    `json:"channel_id"`
+	ChannelName string `json:"channel_name"`
+	TokenUsed   int    `json:"token_used"`
+	Count       int    `json:"count"`
+	Quota       int    `json:"quota"`
+}
+
+func GetModelChannelUsage(startTime int64, endTime int64, modelName string) ([]ModelChannelUsage, error) {
+	var rows []ModelChannelUsage
+	query := DB.Table("quota_data").
+		Select("channel_id, sum(count) as count, sum(token_used) as token_used, sum(quota) as quota").
+		Where("created_at >= ? and created_at <= ?", startTime, endTime).
+		Group("channel_id").
+		Order("token_used DESC")
+	if modelName != "" {
+		query = query.Where("model_name = ?", modelName)
+	}
+	if err := query.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+
+	channelIds := make([]int, 0, len(rows))
+	for _, row := range rows {
+		if row.ChannelId > 0 {
+			channelIds = append(channelIds, row.ChannelId)
+		}
+	}
+	if len(channelIds) == 0 {
+		return rows, nil
+	}
+	var channels []struct {
+		Id   int    `gorm:"column:id"`
+		Name string `gorm:"column:name"`
+	}
+	if err := DB.Table("channels").Select("id, name").Where("id IN ?", channelIds).Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	names := make(map[int]string, len(channels))
+	for _, channel := range channels {
+		names[channel.Id] = channel.Name
+	}
+	for idx := range rows {
+		rows[idx].ChannelName = names[rows[idx].ChannelId]
+	}
+	return rows, nil
+}
+
 func GetAllQuotaDates(startTime int64, endTime int64, username string, filter QuotaDataFilter) (quotaData []*QuotaData, err error) {
 	if username != "" {
 		return GetQuotaDataByUsername(username, startTime, endTime, filter)

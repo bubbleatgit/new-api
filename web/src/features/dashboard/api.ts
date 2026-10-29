@@ -20,6 +20,7 @@ import { api } from '@/lib/api'
 
 import type {
   FlowQuotaDataItem,
+  ModelChannelUsageItem,
   QuotaDataItem,
   UptimeGroupResult,
 } from './types'
@@ -50,6 +51,20 @@ export async function getUserQuotaDates(
     endpoint,
     { params }
   )
+  return res.data
+}
+
+// Admin-only: per-channel token/call aggregates for one model within a range.
+export async function getModelChannelUsage(params: {
+  start_timestamp: number
+  end_timestamp: number
+  model_name?: string
+}) {
+  const res = await api.get<{
+    success: boolean
+    data?: ModelChannelUsageItem[]
+    message?: string
+  }>('/api/data/channels', { params })
   return res.data
 }
 

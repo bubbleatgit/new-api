@@ -35,6 +35,15 @@ export interface QuotaDataItem {
   quota?: number
 }
 
+/** One channel row of the admin model-channel usage panel. */
+export interface ModelChannelUsageItem {
+  channel_id: number
+  channel_name: string
+  token_used: number
+  count: number
+  quota: number
+}
+
 export interface FlowQuotaDataItem {
   user_id?: number
   username?: string

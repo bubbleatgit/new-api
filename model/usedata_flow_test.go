@@ -174,6 +174,42 @@ func TestGetAllQuotaDatesFiltersByModelAndChannel(t *testing.T) {
 	require.Equal(t, 20, selfRows[0].TokenUsed)
 }
 
+func TestGetModelChannelUsageAggregatesPerChannel(t *testing.T) {
+	truncateTables(t)
+	seedFlowLookupData(t)
+
+	seedFlowQuotaData(t, QuotaData{UserID: 1, Username: "alice", ModelName: "gpt-a", ChannelID: 1, CreatedAt: 1000, Count: 2, Quota: 100, TokenUsed: 40})
+	seedFlowQuotaData(t, QuotaData{UserID: 2, Username: "bob", ModelName: "gpt-a", ChannelID: 2, CreatedAt: 1100, Count: 1, Quota: 50, TokenUsed: 60})
+	seedFlowQuotaData(t, QuotaData{UserID: 1, Username: "alice", ModelName: "gpt-b", ChannelID: 1, CreatedAt: 1200, Count: 3, Quota: 70, TokenUsed: 30})
+
+	rows, err := GetModelChannelUsage(900, 2000, "gpt-a")
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	// Ordered by token_used DESC; channel 2 has more tokens for gpt-a.
+	require.Equal(t, 2, rows[0].ChannelId)
+	require.Equal(t, "west", rows[0].ChannelName)
+	require.Equal(t, 60, rows[0].TokenUsed)
+	require.Equal(t, 1, rows[0].Count)
+	require.Equal(t, 1, rows[1].ChannelId)
+	require.Equal(t, "east", rows[1].ChannelName)
+	require.Equal(t, 40, rows[1].TokenUsed)
+	require.Equal(t, 2, rows[1].Count)
+
+	// Empty model name aggregates across all models; deleted channels keep an
+	// empty name for the frontend to label.
+	seedFlowQuotaData(t, QuotaData{UserID: 1, Username: "alice", ModelName: "gpt-a", ChannelID: 99, CreatedAt: 1300, Count: 1, Quota: 10, TokenUsed: 10})
+	rows, err = GetModelChannelUsage(900, 2000, "")
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+	// Channel 1 aggregates both models: 40 + 30 tokens, 2 + 3 calls.
+	require.Equal(t, 1, rows[0].ChannelId)
+	require.Equal(t, "east", rows[0].ChannelName)
+	require.Equal(t, 70, rows[0].TokenUsed)
+	require.Equal(t, 5, rows[0].Count)
+	require.Equal(t, 99, rows[2].ChannelId)
+	require.Empty(t, rows[2].ChannelName)
+}
+
 func TestLogQuotaDataSplitsRowsByUseGroupTokenChannelAndNode(t *testing.T) {
 	truncateTables(t)
 	CacheQuotaDataLock.Lock()

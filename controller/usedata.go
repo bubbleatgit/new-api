@@ -96,6 +96,24 @@ func GetUserQuotaDates(c *gin.Context) {
 	return
 }
 
+// GetQuotaDataByChannel serves the admin model-channel analytics panel: per
+// channel token/call aggregates for one model (all models when model_name is
+// empty) within a time range.
+func GetQuotaDataByChannel(c *gin.Context) {
+	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
+	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
+	usage, err := model.GetModelChannelUsage(startTimestamp, endTimestamp, c.Query("model_name"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    usage,
+	})
+}
+
 func GetAllFlowQuotaDates(c *gin.Context) {
 	startTimestamp, endTimestamp, ok := parseFlowQuotaTimeRange(c)
 	if !ok {
