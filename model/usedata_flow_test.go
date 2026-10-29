@@ -182,6 +182,27 @@ func TestGetModelChannelUsageAggregatesPerChannel(t *testing.T) {
 	seedFlowQuotaData(t, QuotaData{UserID: 2, Username: "bob", ModelName: "gpt-a", ChannelID: 2, CreatedAt: 1100, Count: 1, Quota: 50, TokenUsed: 60})
 	seedFlowQuotaData(t, QuotaData{UserID: 1, Username: "alice", ModelName: "gpt-b", ChannelID: 1, CreatedAt: 1200, Count: 3, Quota: 70, TokenUsed: 30})
 
+	seedLog := func(logType int, channelId int, modelName string, useTime int) {
+		t.Helper()
+		require.NoError(t, LOG_DB.Create(&Log{
+			UserId:    1,
+			Username:  "alice",
+			Type:      logType,
+			ChannelId: channelId,
+			ModelName: modelName,
+			UseTime:   useTime,
+			CreatedAt: 1000,
+		}).Error)
+	}
+	// Channel 1 (gpt-a only): 2 ok + 1 error, use times 2s/4s/0s → avg 2s, 66.7%.
+	seedLog(LogTypeConsume, 1, "gpt-a", 2)
+	seedLog(LogTypeConsume, 1, "gpt-a", 4)
+	seedLog(LogTypeError, 1, "gpt-a", 0)
+	// Channel 2 (gpt-a): 1 ok, 6s → 100%.
+	seedLog(LogTypeConsume, 2, "gpt-a", 6)
+	// Channel 1 gpt-b rows must stay out of the gpt-a model-scoped result.
+	seedLog(LogTypeConsume, 1, "gpt-b", 100)
+
 	rows, err := GetModelChannelUsage(900, 2000, "gpt-a")
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
@@ -190,10 +211,18 @@ func TestGetModelChannelUsageAggregatesPerChannel(t *testing.T) {
 	require.Equal(t, "west", rows[0].ChannelName)
 	require.Equal(t, 60, rows[0].TokenUsed)
 	require.Equal(t, 1, rows[0].Count)
+	require.NotNil(t, rows[0].SuccessRate)
+	require.InDelta(t, 100.0, *rows[0].SuccessRate, 0.001)
+	require.NotNil(t, rows[0].AvgUseTimeSeconds)
+	require.InDelta(t, 6.0, *rows[0].AvgUseTimeSeconds, 0.001)
 	require.Equal(t, 1, rows[1].ChannelId)
 	require.Equal(t, "east", rows[1].ChannelName)
 	require.Equal(t, 40, rows[1].TokenUsed)
 	require.Equal(t, 2, rows[1].Count)
+	require.NotNil(t, rows[1].SuccessRate)
+	require.InDelta(t, 200.0/3.0, *rows[1].SuccessRate, 0.001)
+	require.NotNil(t, rows[1].AvgUseTimeSeconds)
+	require.InDelta(t, 2.0, *rows[1].AvgUseTimeSeconds, 0.001)
 
 	// Empty model name aggregates across all models; deleted channels keep an
 	// empty name for the frontend to label.
@@ -201,13 +230,19 @@ func TestGetModelChannelUsageAggregatesPerChannel(t *testing.T) {
 	rows, err = GetModelChannelUsage(900, 2000, "")
 	require.NoError(t, err)
 	require.Len(t, rows, 3)
-	// Channel 1 aggregates both models: 40 + 30 tokens, 2 + 3 calls.
+	// Channel 1 aggregates both models: 40 + 30 tokens, 2 + 3 calls; perf now
+	// spans gpt-a + gpt-b logs: 4 requests, 3 ok → 75%, avg 26.5s.
 	require.Equal(t, 1, rows[0].ChannelId)
 	require.Equal(t, "east", rows[0].ChannelName)
 	require.Equal(t, 70, rows[0].TokenUsed)
 	require.Equal(t, 5, rows[0].Count)
+	require.InDelta(t, 75.0, *rows[0].SuccessRate, 0.001)
+	require.InDelta(t, 26.5, *rows[0].AvgUseTimeSeconds, 0.001)
+	// Channel 99 has quota_data but no logs: performance stays nil.
 	require.Equal(t, 99, rows[2].ChannelId)
 	require.Empty(t, rows[2].ChannelName)
+	require.Nil(t, rows[2].SuccessRate)
+	require.Nil(t, rows[2].AvgUseTimeSeconds)
 }
 
 func TestLogQuotaDataSplitsRowsByUseGroupTokenChannelAndNode(t *testing.T) {

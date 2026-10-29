@@ -42,6 +42,10 @@ export interface ModelChannelUsageItem {
   token_used: number
   count: number
   quota: number
+  /** Average per-request use time in seconds; absent when no logs exist. */
+  avg_use_time_seconds?: number
+  /** Consume-vs-error success rate (0..100); absent when no logs exist. */
+  success_rate?: number
 }
 
 export interface FlowQuotaDataItem {

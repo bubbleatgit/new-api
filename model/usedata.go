@@ -198,13 +198,17 @@ func GetQuotaDataGroupByUser(startTime int64, endTime int64) (quotaData []*Quota
 }
 
 // ModelChannelUsage aggregates one model's (or all models' when modelName is
-// empty) quota_data by channel for the model-channel analytics panel.
+// empty) quota_data by channel for the model-channel analytics panel. The
+// latency/success fields are nil when no request logs exist for that channel
+// in the range (e.g. log retention shorter than quota_data).
 type ModelChannelUsage struct {
-	ChannelId   int    `json:"channel_id"`
-	ChannelName string `json:"channel_name"`
-	TokenUsed   int    `json:"token_used"`
-	Count       int    `json:"count"`
-	Quota       int    `json:"quota"`
+	ChannelId         int      `json:"channel_id"`
+	ChannelName       string   `json:"channel_name"`
+	TokenUsed         int      `json:"token_used"`
+	Count             int      `json:"count"`
+	Quota             int      `json:"quota"`
+	AvgUseTimeSeconds *float64 `json:"avg_use_time_seconds,omitempty"`
+	SuccessRate       *float64 `json:"success_rate,omitempty"`
 }
 
 func GetModelChannelUsage(startTime int64, endTime int64, modelName string) ([]ModelChannelUsage, error) {
@@ -244,7 +248,50 @@ func GetModelChannelUsage(startTime int64, endTime int64, modelName string) ([]M
 	for idx := range rows {
 		rows[idx].ChannelName = names[rows[idx].ChannelId]
 	}
+
+	attachChannelPerf(rows, startTime, endTime, modelName)
 	return rows, nil
+}
+
+// attachChannelPerf merges per-channel request-log performance (average use
+// time and consume-vs-error success rate) into the usage rows.
+func attachChannelPerf(rows []ModelChannelUsage, startTime int64, endTime int64, modelName string) {
+	if len(rows) == 0 {
+		return
+	}
+	type perfRow struct {
+		ChannelId  int     `gorm:"column:channel_id"`
+		Requests   int     `gorm:"column:requests"`
+		OkCount    int     `gorm:"column:ok_count"`
+		AvgUseTime float64 `gorm:"column:avg_use_time"`
+	}
+	query := LOG_DB.Table("logs").
+		Select("channel_id, count(*) as requests, sum(case when type = ? then 1 else 0 end) as ok_count, avg(use_time) as avg_use_time", LogTypeConsume).
+		Where("type IN (?, ?)", LogTypeConsume, LogTypeError).
+		Where("created_at >= ? and created_at <= ?", startTime, endTime).
+		Group("channel_id")
+	if modelName != "" {
+		query = query.Where("model_name = ?", modelName)
+	}
+	var perfRows []perfRow
+	if err := query.Find(&perfRows).Error; err != nil {
+		common.SysError(common.LogText("failed to query channel performance: %s", err))
+		return
+	}
+	perfByChannel := make(map[int]perfRow, len(perfRows))
+	for _, perf := range perfRows {
+		perfByChannel[perf.ChannelId] = perf
+	}
+	for idx := range rows {
+		perf, ok := perfByChannel[rows[idx].ChannelId]
+		if !ok || perf.Requests <= 0 {
+			continue
+		}
+		avgUseTime := perf.AvgUseTime
+		successRate := float64(perf.OkCount) / float64(perf.Requests) * 100
+		rows[idx].AvgUseTimeSeconds = &avgUseTime
+		rows[idx].SuccessRate = &successRate
+	}
 }
 
 func GetAllQuotaDates(startTime int64, endTime int64, username string, filter QuotaDataFilter) (quotaData []*QuotaData, err error) {

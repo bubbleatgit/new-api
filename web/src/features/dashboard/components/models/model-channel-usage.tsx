@@ -35,10 +35,12 @@ import {
 import { getModelChannelUsage } from '@/features/dashboard/api'
 import { getDefaultDays } from '@/features/dashboard/lib'
 import type { DashboardFilters, QuotaDataItem } from '@/features/dashboard/types'
+import { getSuccessRateTextClass } from '@/features/performance-metrics/lib/format'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatCompactNumber, formatNumber } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { computeTimeRange } from '@/lib/time'
+import { cn } from '@/lib/utils'
 
 interface ModelChannelUsageProps {
   /** Currently filtered quota data; supplies the model options. */
@@ -135,8 +137,14 @@ export function ModelChannelUsage(props: ModelChannelUsageProps) {
           <TableRow>
             <TableHead>{t('Channel')}</TableHead>
             <TableHead className='text-right'>{t('Token Usage')}</TableHead>
-            <TableHead className='text-right'>{t('Share')}</TableHead>
+            <TableHead className='hidden text-right md:table-cell'>
+              {t('Share')}
+            </TableHead>
             <TableHead className='text-right'>{t('Call Count')}</TableHead>
+            <TableHead className='hidden text-right md:table-cell'>
+              {t('Average latency')}
+            </TableHead>
+            <TableHead className='text-right'>{t('Success rate')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -144,6 +152,8 @@ export function ModelChannelUsage(props: ModelChannelUsageProps) {
             const tokens = Number(row.token_used) || 0
             const share =
               totalTokens > 0 ? (tokens / totalTokens) * 100 : Number.NaN
+            const latency = row.avg_use_time_seconds
+            const successRate = row.success_rate
             return (
               <TableRow key={row.channel_id}>
                 <TableCell className='max-w-48 truncate font-mono text-xs'>
@@ -155,11 +165,25 @@ export function ModelChannelUsage(props: ModelChannelUsageProps) {
                 <TableCell className='text-right font-mono text-xs tabular-nums'>
                   {formatTokens(tokens)}
                 </TableCell>
-                <TableCell className='text-right font-mono text-xs tabular-nums'>
+                <TableCell className='hidden text-right font-mono text-xs tabular-nums md:table-cell'>
                   {Number.isFinite(share) ? `${share.toFixed(1)}%` : '—'}
                 </TableCell>
                 <TableCell className='text-right font-mono text-xs tabular-nums'>
                   {formatNumber(Number(row.count) || 0, locale)}
+                </TableCell>
+                <TableCell className='hidden text-right font-mono text-xs tabular-nums md:table-cell'>
+                  {latency === undefined ? '—' : `${latency.toFixed(1)}s`}
+                </TableCell>
+                <TableCell
+                  className={cn(
+                    'text-right font-mono text-xs tabular-nums',
+                    successRate !== undefined &&
+                      getSuccessRateTextClass(successRate)
+                  )}
+                >
+                  {successRate === undefined
+                    ? '—'
+                    : `${successRate.toFixed(1)}%`}
                 </TableCell>
               </TableRow>
             )
