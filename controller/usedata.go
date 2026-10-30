@@ -114,6 +114,49 @@ func GetQuotaDataByChannel(c *gin.Context) {
 	})
 }
 
+// GetPerfFlow serves the realtime performance sankey: user→model→channel
+// traffic rows for admins (optionally narrowed by username).
+func GetPerfFlow(c *gin.Context) {
+	startTimestamp, endTimestamp, ok := parseFlowQuotaTimeRange(c)
+	if !ok {
+		return
+	}
+	rows, err := model.GetPerfFlowData(startTimestamp, endTimestamp, 0, c.Query("username"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    rows,
+	})
+}
+
+// GetSelfPerfFlow is GetPerfFlow fixed to the calling user, so regular users
+// can inspect their own realtime performance.
+func GetSelfPerfFlow(c *gin.Context) {
+	userId := c.GetInt("id")
+	startTimestamp, endTimestamp, ok := parseFlowQuotaTimeRange(c)
+	if !ok {
+		return
+	}
+	if _, err := limitLogTimeRange(startTimestamp, endTimestamp); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	rows, err := model.GetPerfFlowData(startTimestamp, endTimestamp, userId, "")
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    rows,
+	})
+}
+
 func GetAllFlowQuotaDates(c *gin.Context) {
 	startTimestamp, endTimestamp, ok := parseFlowQuotaTimeRange(c)
 	if !ok {

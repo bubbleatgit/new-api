@@ -231,19 +231,9 @@ func GetModelChannelUsage(startTime int64, endTime int64, modelName string) ([]M
 			channelIds = append(channelIds, row.ChannelId)
 		}
 	}
-	if len(channelIds) == 0 {
-		return rows, nil
-	}
-	var channels []struct {
-		Id   int    `gorm:"column:id"`
-		Name string `gorm:"column:name"`
-	}
-	if err := DB.Table("channels").Select("id, name").Where("id IN ?", channelIds).Find(&channels).Error; err != nil {
+	names, err := channelNamesByIds(channelIds)
+	if err != nil {
 		return nil, err
-	}
-	names := make(map[int]string, len(channels))
-	for _, channel := range channels {
-		names[channel.Id] = channel.Name
 	}
 	for idx := range rows {
 		rows[idx].ChannelName = names[rows[idx].ChannelId]
@@ -251,6 +241,24 @@ func GetModelChannelUsage(startTime int64, endTime int64, modelName string) ([]M
 
 	attachChannelPerf(rows, startTime, endTime, modelName)
 	return rows, nil
+}
+
+func channelNamesByIds(ids []int) (map[int]string, error) {
+	if len(ids) == 0 {
+		return map[int]string{}, nil
+	}
+	var channels []struct {
+		Id   int    `gorm:"column:id"`
+		Name string `gorm:"column:name"`
+	}
+	if err := DB.Table("channels").Select("id, name").Where("id IN ?", ids).Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	names := make(map[int]string, len(channels))
+	for _, channel := range channels {
+		names[channel.Id] = channel.Name
+	}
+	return names, nil
 }
 
 // attachChannelPerf merges per-channel request-log performance (average use
@@ -292,6 +300,53 @@ func attachChannelPerf(rows []ModelChannelUsage, startTime int64, endTime int64,
 		rows[idx].AvgUseTimeSeconds = &avgUseTime
 		rows[idx].SuccessRate = &successRate
 	}
+}
+
+// PerfFlowRow is one user→model→channel traffic row of the realtime
+// performance sankey panel.
+type PerfFlowRow struct {
+	Username        string `json:"username"`
+	ModelName       string `json:"model_name"`
+	ChannelId       int    `json:"channel_id"`
+	ChannelName     string `json:"channel_name"`
+	TokenUsed       int    `json:"token_used"`
+	Count           int    `json:"count"`
+	CacheReadTokens int64  `json:"cache_read_tokens"`
+}
+
+// GetPerfFlowData aggregates quota_data by username/model/channel for the
+// realtime performance view. userId > 0 restricts to one user (self view);
+// otherwise username narrows admins to one user, empty meaning all users.
+func GetPerfFlowData(startTime int64, endTime int64, userId int, username string) ([]PerfFlowRow, error) {
+	var rows []PerfFlowRow
+	query := DB.Table("quota_data").
+		Select("username, model_name, channel_id, sum(count) as count, sum(token_used) as token_used, sum(cache_read_tokens) as cache_read_tokens").
+		Where("created_at >= ? and created_at <= ?", startTime, endTime).
+		Group("username, model_name, channel_id").
+		Having("sum(token_used) > 0 or sum(count) > 0")
+	if userId > 0 {
+		query = query.Where("user_id = ?", userId)
+	} else if username != "" {
+		query = query.Where("username = ?", username)
+	}
+	if err := query.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+
+	channelIds := make([]int, 0, len(rows))
+	for _, row := range rows {
+		if row.ChannelId > 0 {
+			channelIds = append(channelIds, row.ChannelId)
+		}
+	}
+	names, err := channelNamesByIds(channelIds)
+	if err != nil {
+		return nil, err
+	}
+	for idx := range rows {
+		rows[idx].ChannelName = names[rows[idx].ChannelId]
+	}
+	return rows, nil
 }
 
 func GetAllQuotaDates(startTime int64, endTime int64, username string, filter QuotaDataFilter) (quotaData []*QuotaData, err error) {

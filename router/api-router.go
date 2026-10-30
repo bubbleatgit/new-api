@@ -352,6 +352,8 @@ func SetApiRouter(router *gin.Engine) {
 		dataRoute.GET("/users", middleware.AdminAuth(), controller.GetQuotaDatesByUser)
 		dataRoute.GET("/self", middleware.UserAuth(), controller.GetUserQuotaDates)
 		dataRoute.GET("/channels", middleware.AdminAuth(), controller.GetQuotaDataByChannel)
+		dataRoute.GET("/perf-flow", middleware.AdminAuth(), controller.GetPerfFlow)
+		dataRoute.GET("/perf-flow/self", middleware.UserAuth(), controller.GetSelfPerfFlow)
 		dataRoute.GET("/flow", middleware.AdminAuth(), controller.GetAllFlowQuotaDates)
 		dataRoute.GET("/flow/self", middleware.UserAuth(), controller.GetUserFlowQuotaDates)
 

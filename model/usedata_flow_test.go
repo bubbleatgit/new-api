@@ -245,6 +245,35 @@ func TestGetModelChannelUsageAggregatesPerChannel(t *testing.T) {
 	require.Nil(t, rows[2].AvgUseTimeSeconds)
 }
 
+func TestGetPerfFlowDataSlicesByUserAndResolvesChannels(t *testing.T) {
+	truncateTables(t)
+	seedFlowLookupData(t)
+
+	seedFlowQuotaData(t, QuotaData{UserID: 1, Username: "alice", ModelName: "gpt-a", ChannelID: 1, CreatedAt: 1000, Count: 2, Quota: 100, TokenUsed: 40, CacheReadTokens: 10})
+	seedFlowQuotaData(t, QuotaData{UserID: 1, Username: "alice", ModelName: "gpt-a", ChannelID: 2, CreatedAt: 1100, Count: 1, Quota: 50, TokenUsed: 60, CacheReadTokens: 30})
+	seedFlowQuotaData(t, QuotaData{UserID: 2, Username: "bob", ModelName: "gpt-a", ChannelID: 1, CreatedAt: 1200, Count: 3, Quota: 70, TokenUsed: 30})
+
+	// Self view: one user only, channel names resolved.
+	selfRows, err := GetPerfFlowData(900, 2000, 1, "")
+	require.NoError(t, err)
+	require.Len(t, selfRows, 2)
+	require.Equal(t, PerfFlowRow{Username: "alice", ModelName: "gpt-a", ChannelId: 1, ChannelName: "east", TokenUsed: 40, Count: 2, CacheReadTokens: 10}, selfRows[0])
+	require.Equal(t, "west", selfRows[1].ChannelName)
+	require.Equal(t, int64(30), selfRows[1].CacheReadTokens)
+
+	// Admin view narrowed by username.
+	adminRows, err := GetPerfFlowData(900, 2000, 0, "bob")
+	require.NoError(t, err)
+	require.Len(t, adminRows, 1)
+	require.Equal(t, "bob", adminRows[0].Username)
+	require.Equal(t, 3, adminRows[0].Count)
+
+	// Admin view without username spans every user.
+	allRows, err := GetPerfFlowData(900, 2000, 0, "")
+	require.NoError(t, err)
+	require.Len(t, allRows, 3)
+}
+
 func TestLogQuotaDataSplitsRowsByUseGroupTokenChannelAndNode(t *testing.T) {
 	truncateTables(t)
 	CacheQuotaDataLock.Lock()

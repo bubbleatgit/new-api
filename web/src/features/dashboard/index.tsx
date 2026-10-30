@@ -36,6 +36,7 @@ import { computeTimeRange } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { InlineDataFilters } from './components/models/inline-data-filters'
 import { ModelsChartPreferences } from './components/models/models-chart-preferences'
 import { ModelsFilter } from './components/models/models-filter-dialog'
 import { OverviewDashboard } from './components/overview/overview-dashboard'
@@ -288,6 +289,11 @@ export function Dashboard() {
   const modelActions =
     activeSection === 'models' ? (
       <>
+        <InlineDataFilters
+          filters={modelFilters}
+          onFilterChange={handleFilterChange}
+          isAdmin={isAdmin}
+        />
         <ModelsChartPreferences
           preferences={chartPreferences}
           onPreferencesChange={handleChartPreferencesChange}
@@ -297,7 +303,6 @@ export function Dashboard() {
           currentFilters={modelFilters}
           onFilterChange={handleFilterChange}
           onReset={handleResetFilters}
-          enableModelChannelFilters
         />
       </>
     ) : null
